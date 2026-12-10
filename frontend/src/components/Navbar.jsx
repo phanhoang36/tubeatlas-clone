@@ -1,4 +1,4 @@
-import { Compass, KeyRound, PlaySquare, Sparkles } from 'lucide-react';
+import { Compass, KeyRound, PlaySquare, Sparkles, TrendingUp, Tv } from 'lucide-react';
 
 export default function Navbar({ activeTab, onTabChange }) {
   const tabs = [
@@ -6,13 +6,25 @@ export default function Navbar({ activeTab, onTabChange }) {
       id: 'keywords',
       label: 'Keyword Generator',
       icon: KeyRound,
-      badge: 'A-Z Suggest',
+      badge: 'A-Z',
     },
     {
       id: 'videos',
       label: 'Video Analyzer',
       icon: PlaySquare,
-      badge: 'Outlier & RPM',
+      badge: 'Outlier',
+    },
+    {
+      id: 'channel',
+      label: 'Channel Analyzer',
+      icon: Tv,
+      badge: 'Audit',
+    },
+    {
+      id: 'trends',
+      label: 'Trends Analyzer',
+      icon: TrendingUp,
+      badge: 'Hot',
     },
   ];
 
@@ -43,7 +55,7 @@ export default function Navbar({ activeTab, onTabChange }) {
         {/* Navigation Tabs */}
         <nav
           aria-label="Primary Tabs"
-          className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/90 p-1"
+          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/90 p-1"
         >
           {tabs.map((tab) => {
             const Icon = tab.icon;

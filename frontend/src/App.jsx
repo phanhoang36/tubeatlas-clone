@@ -2,6 +2,8 @@ import { useState } from 'react';
 import Navbar from './components/Navbar.jsx';
 import KeywordGenerator from './components/KeywordGenerator.jsx';
 import VideoAnalyzer from './components/VideoAnalyzer.jsx';
+import ChannelAnalyzer from './components/ChannelAnalyzer.jsx';
+import TrendsAnalyzer from './components/TrendsAnalyzer.jsx';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('keywords');
@@ -44,6 +46,14 @@ export default function App() {
             incomingKeyword={pendingVideoKeyword}
             onConsumeIncomingKeyword={() => setPendingVideoKeyword('')}
           />
+        </div>
+
+        <div className={activeTab === 'channel' ? 'block' : 'hidden'}>
+          <ChannelAnalyzer gl={gl} hl={hl} />
+        </div>
+
+        <div className={activeTab === 'trends' ? 'block' : 'hidden'}>
+          <TrendsAnalyzer />
         </div>
       </main>
     </div>
