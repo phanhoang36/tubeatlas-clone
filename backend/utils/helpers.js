@@ -144,3 +144,66 @@ export function formatDuration(seconds) {
   }
   return `${minutes}:${String(secs).padStart(2, '0')}`;
 }
+
+/**
+ * Extract an 11-character YouTube video ID from a URL or raw ID string.
+ * Supports standard watch URLs, youtu.be short links, shorts, embed, live, and raw IDs.
+ *
+ * @param {string | null | undefined} input
+ * @returns {string | null}
+ */
+export function extractVideoId(input) {
+  if (!input) return null;
+  const trimmed = String(input).trim();
+  if (!trimmed) return null;
+
+  // Direct 11-character YouTube Video ID
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  // Try structured URL parsing first
+  try {
+    const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(withProtocol);
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+
+    if (host === 'youtu.be') {
+      const seg = parsed.pathname.split('/').filter(Boolean)[0];
+      if (seg && /^[a-zA-Z0-9_-]{11}$/.test(seg)) {
+        return seg;
+      }
+    }
+
+    if (
+      host === 'youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'music.youtube.com' ||
+      host === 'youtube-nocookie.com'
+    ) {
+      const vParam = parsed.searchParams.get('v');
+      if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) {
+        return vParam;
+      }
+
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      const prefixIndex = segments.findIndex((s) =>
+        ['shorts', 'embed', 'live', 'v'].includes(s.toLowerCase())
+      );
+      if (prefixIndex !== -1 && segments[prefixIndex + 1]) {
+        const candidate = segments[prefixIndex + 1];
+        if (/^[a-zA-Z0-9_-]{11}$/.test(candidate)) {
+          return candidate;
+        }
+      }
+    }
+  } catch {
+    // Fall through to regex extraction
+  }
+
+  // Fallback regex for messy or pasted strings
+  const regexMatch = trimmed.match(
+    /(?:[?&]v=|youtu\.be\/|\/(?:shorts|embed|live|v)\/)([a-zA-Z0-9_-]{11})/i
+  );
+  return regexMatch ? regexMatch[1] : null;
+}

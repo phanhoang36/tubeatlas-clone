@@ -4,6 +4,8 @@ import KeywordGenerator from './components/KeywordGenerator.jsx';
 import VideoAnalyzer from './components/VideoAnalyzer.jsx';
 import ChannelAnalyzer from './components/ChannelAnalyzer.jsx';
 import TrendsAnalyzer from './components/TrendsAnalyzer.jsx';
+import TranscriptExtractor from './components/TranscriptExtractor.jsx';
+import CommentAnalyzer from './components/CommentAnalyzer.jsx';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('keywords');
@@ -26,7 +28,7 @@ export default function App() {
       <Navbar activeTab={activeTab} onTabChange={setActiveTab} />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
-        {/* Keep both tabs mounted so switching preserves fetched data */}
+        {/* Keep all tabs mounted so switching preserves fetched data */}
         <div className={activeTab === 'keywords' ? 'block' : 'hidden'}>
           <KeywordGenerator
             gl={gl}
@@ -54,6 +56,14 @@ export default function App() {
 
         <div className={activeTab === 'trends' ? 'block' : 'hidden'}>
           <TrendsAnalyzer />
+        </div>
+
+        <div className={activeTab === 'transcript' ? 'block' : 'hidden'}>
+          <TranscriptExtractor gl={gl} hl={hl} />
+        </div>
+
+        <div className={activeTab === 'comments' ? 'block' : 'hidden'}>
+          <CommentAnalyzer gl={gl} hl={hl} />
         </div>
       </main>
     </div>

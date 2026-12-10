@@ -1,4 +1,13 @@
-import { Compass, KeyRound, PlaySquare, Sparkles, TrendingUp, Tv } from 'lucide-react';
+import {
+  Compass,
+  FileText,
+  KeyRound,
+  MessageSquareText,
+  PlaySquare,
+  Sparkles,
+  TrendingUp,
+  Tv,
+} from 'lucide-react';
 
 export default function Navbar({ activeTab, onTabChange }) {
   const tabs = [
@@ -26,13 +35,25 @@ export default function Navbar({ activeTab, onTabChange }) {
       icon: TrendingUp,
       badge: 'Hot',
     },
+    {
+      id: 'transcript',
+      label: 'Transcript Extractor',
+      icon: FileText,
+      badge: 'Script',
+    },
+    {
+      id: 'comments',
+      label: 'Comment Analyzer',
+      icon: MessageSquareText,
+      badge: 'Pain Points',
+    },
   ];
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3.5 xl:flex-row xl:items-center xl:justify-between sm:px-6">
         {/* Brand */}
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 shadow-lg shadow-indigo-500/20">
             <Compass className="h-5 w-5 text-white" />
           </div>
@@ -55,7 +76,7 @@ export default function Navbar({ activeTab, onTabChange }) {
         {/* Navigation Tabs */}
         <nav
           aria-label="Primary Tabs"
-          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/90 p-1"
+          className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1"
         >
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -65,16 +86,16 @@ export default function Navbar({ activeTab, onTabChange }) {
                 key={tab.id}
                 type="button"
                 onClick={() => onTabChange(tab.id)}
-                className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-all cursor-pointer sm:text-sm ${
                   isActive
                     ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25'
                     : 'text-slate-400 hover:bg-slate-800/80 hover:text-slate-100'
                 }`}
               >
-                <Icon className="h-4 w-4" />
-                <span>{tab.label}</span>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="whitespace-nowrap">{tab.label}</span>
                 <span
-                  className={`hidden rounded-md px-1.5 py-0.5 text-[10px] font-semibold md:inline-block ${
+                  className={`hidden rounded-md px-1.5 py-0.5 text-[10px] font-semibold 2xl:inline-block ${
                     isActive
                       ? 'bg-indigo-500/60 text-indigo-50'
                       : 'bg-slate-800 text-slate-400'
