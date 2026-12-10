@@ -8,6 +8,108 @@ export function sleep(ms) {
 }
 
 /**
+ * Pause execution for a random jitter duration between minMs and maxMs (default 300ms–900ms)
+ * to make request pacing look more human and reduce IP rate-limiting risk.
+ *
+ * @param {number} [minMs=300]
+ * @param {number} [maxMs=900]
+ * @returns {Promise<number>} The actual delay applied in milliseconds.
+ */
+export async function jitterDelay(minMs = 300, maxMs = 900) {
+  const safeMin = Math.max(0, Number(minMs) || 300);
+  const safeMax = Math.max(safeMin, Number(maxMs) || 900);
+  const delay = Math.floor(Math.random() * (safeMax - safeMin + 1)) + safeMin;
+  await sleep(delay);
+  return delay;
+}
+
+/**
+ * Determine whether an error looks like a transient network or rate-limit error worth retrying.
+ * @param {any} error
+ * @returns {boolean}
+ */
+function isTransientError(error) {
+  if (!error) return false;
+  const status = error?.response?.status ?? error?.status ?? error?.statusCode;
+  if (typeof status === 'number') {
+    // Retry on 408 Request Timeout, 429 Too Many Requests, and 5xx server errors
+    if (status === 408 || status === 429 || (status >= 500 && status <= 599)) {
+      return true;
+    }
+    // Do not retry deterministic client errors (400, 401, 403, 404, 422)
+    if (status >= 400 && status < 500) {
+      return false;
+    }
+  }
+
+  const code = String(error?.code || error?.cause?.code || '').toUpperCase();
+  if (
+    [
+      'ECONNRESET',
+      'ECONNREFUSED',
+      'ETIMEDOUT',
+      'ESOCKETTIMEDOUT',
+      'ENOTFOUND',
+      'EAI_AGAIN',
+      'EPIPE',
+      'UND_ERR_CONNECT_TIMEOUT',
+      'UND_ERR_SOCKET',
+      'ERR_NETWORK',
+    ].includes(code)
+  ) {
+    return true;
+  }
+
+  const msg = String(error?.message || '').toLowerCase();
+  return (
+    msg.includes('timeout') ||
+    msg.includes('network') ||
+    msg.includes('socket') ||
+    msg.includes('econnreset') ||
+    msg.includes('fetch failed') ||
+    msg.includes('status code 429') ||
+    msg.includes('status code 50')
+  );
+}
+
+/**
+ * Execute an async function with automatic retry on transient network errors.
+ * Defaults to 1 retry with a jittered backoff delay.
+ *
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @param {{ retries?: number, minDelayMs?: number, maxDelayMs?: number, label?: string, shouldRetry?: (err: any) => boolean }} [options]
+ * @returns {Promise<T>}
+ */
+export async function withRetry(fn, options = {}) {
+  const {
+    retries = 1,
+    minDelayMs = 400,
+    maxDelayMs = 950,
+    label = '',
+    shouldRetry = isTransientError,
+  } = options;
+
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt >= retries || !shouldRetry(error)) {
+        throw error;
+      }
+      const tag = label ? `[Retry:${label}]` : '[Retry]';
+      console.warn(
+        `${tag} Attempt ${attempt + 1} failed (${error?.message || error}), retrying...`
+      );
+      await jitterDelay(minDelayMs, maxDelayMs);
+    }
+  }
+  throw lastError;
+}
+
+/**
  * Parse a compact localized number string into an integer.
  * Supports:
  * - Plain numbers: 12345, "1,234,567", "1.234.567"

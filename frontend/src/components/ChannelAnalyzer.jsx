@@ -14,12 +14,14 @@ import {
   Flame,
   Link2,
   Loader2,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   TrendingUp,
   Tv,
   Users,
 } from 'lucide-react';
+import SaveButton from './SaveButton.jsx';
 import { exportToCsv } from '../utils/csv.js';
 import {
   formatCompact,
@@ -28,7 +30,7 @@ import {
   slugifyFilename,
 } from '../utils/format.js';
 
-export default function ChannelAnalyzer({ gl = 'US', hl = 'en' }) {
+export default function ChannelAnalyzer({ gl = 'US', hl = 'en', savedKeySet, onSaveItem }) {
   const [url, setUrl] = useState('');
   const [limit, setLimit] = useState(30);
   const [rpm, setRpm] = useState(3);
@@ -41,6 +43,11 @@ export default function ChannelAnalyzer({ gl = 'US', hl = 'en' }) {
 
   const [onlyOutliers, setOnlyOutliers] = useState(false);
   const [filterText, setFilterText] = useState('');
+  const [minViews, setMinViews] = useState('');
+  const [maxViews, setMaxViews] = useState('');
+  const [minSubs, setMinSubs] = useState('');
+  const [maxSubs, setMaxSubs] = useState('');
+  const [minOutlier, setMinOutlier] = useState('');
   const [sortConfig, setSortConfig] = useState({ key: 'channelOutlier', direction: 'desc' });
 
   const abortRef = useRef(null);
@@ -85,6 +92,11 @@ export default function ChannelAnalyzer({ gl = 'US', hl = 'en' }) {
       setVideos(data.videos || []);
       setFilterText('');
       setOnlyOutliers(false);
+      setMinViews('');
+      setMaxViews('');
+      setMinSubs('');
+      setMaxSubs('');
+      setMinOutlier('');
     } catch (err) {
       if (err.name === 'AbortError') return;
       setError(err.message || 'Đã xảy ra lỗi khi gọi API Channel Analyzer.');
@@ -111,16 +123,57 @@ export default function ChannelAnalyzer({ gl = 'US', hl = 'en' }) {
     });
   };
 
+  const hasActiveFilters = Boolean(
+    onlyOutliers ||
+      filterText.trim() ||
+      minViews !== '' ||
+      maxViews !== '' ||
+      minSubs !== '' ||
+      maxSubs !== '' ||
+      minOutlier !== ''
+  );
+
+  const handleResetFilters = () => {
+    setOnlyOutliers(false);
+    setFilterText('');
+    setMinViews('');
+    setMaxViews('');
+    setMinSubs('');
+    setMaxSubs('');
+    setMinOutlier('');
+  };
+
   const processedVideos = useMemo(() => {
     let list = [...videosWithLiveRpm];
+    const channelSubs = channelInfo?.subs || 0;
 
     if (onlyOutliers) {
       list = list.filter((v) => v.channelOutlier >= 2.0);
     }
 
+    if (minViews !== '' && Number.isFinite(Number(minViews))) {
+      list = list.filter((v) => (v.views || 0) >= Number(minViews));
+    }
+    if (maxViews !== '' && Number.isFinite(Number(maxViews))) {
+      list = list.filter((v) => (v.views || 0) <= Number(maxViews));
+    }
+    if (minSubs !== '' && Number.isFinite(Number(minSubs))) {
+      list = list.filter(() => channelSubs >= Number(minSubs));
+    }
+    if (maxSubs !== '' && Number.isFinite(Number(maxSubs))) {
+      list = list.filter(() => channelSubs <= Number(maxSubs));
+    }
+    if (minOutlier !== '' && Number.isFinite(Number(minOutlier))) {
+      list = list.filter((v) => (v.channelOutlier || 0) >= Number(minOutlier));
+    }
+
     if (filterText.trim()) {
       const needle = filterText.trim().toLowerCase();
-      list = list.filter((v) => v.title.toLowerCase().includes(needle));
+      list = list.filter(
+        (v) =>
+          v.title.toLowerCase().includes(needle) ||
+          (Array.isArray(v.tags) && v.tags.some((t) => t.toLowerCase().includes(needle)))
+      );
     }
 
     if (sortConfig.key) {
@@ -137,7 +190,18 @@ export default function ChannelAnalyzer({ gl = 'US', hl = 'en' }) {
     }
 
     return list;
-  }, [videosWithLiveRpm, onlyOutliers, filterText, sortConfig]);
+  }, [
+    videosWithLiveRpm,
+    channelInfo,
+    onlyOutliers,
+    minViews,
+    maxViews,
+    minSubs,
+    maxSubs,
+    minOutlier,
+    filterText,
+    sortConfig,
+  ]);
 
   const totalEstRevenue = useMemo(
     () => videosWithLiveRpm.reduce((sum, v) => sum + (v.estRevenue || 0), 0),
@@ -328,6 +392,23 @@ export default function ChannelAnalyzer({ gl = 'US', hl = 'en' }) {
                       Mở YouTube
                       <ExternalLink className="h-3 w-3" />
                     </a>
+                    <SaveButton
+                      saved={savedKeySet?.has(`channel:${channelInfo.id}`)}
+                      label="Lưu kênh"
+                      savedLabel="Đã lưu kênh"
+                      onSave={() =>
+                        onSaveItem?.({
+                          type: 'channel',
+                          item_id: channelInfo.id,
+                          title: channelInfo.name,
+                          url: channelInfo.url,
+                          channel_name: channelInfo.handle || channelInfo.name,
+                          views: channelInfo.avgViews || 0,
+                          subs: channelInfo.subs || 0,
+                          outlier_ratio: 0,
+                        })
+                      }
+                    />
                   </div>
                   {channelInfo.description && (
                     <p className="mt-1.5 line-clamp-2 max-w-2xl text-xs text-slate-400">
@@ -385,45 +466,123 @@ export default function ChannelAnalyzer({ gl = 'US', hl = 'en' }) {
             </div>
           </div>
 
-          {/* Toolbar */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-1 flex-wrap items-center gap-2.5">
-              <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-                <Filter className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                <input
-                  type="text"
-                  value={filterText}
-                  onChange={(e) => setFilterText(e.target.value)}
-                  placeholder="Lọc video theo tiêu đề..."
-                  className="w-full rounded-xl border border-slate-800 bg-slate-900 py-2 pl-9 pr-3 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-indigo-500"
-                />
+          {/* Advanced Filters Toolbar (Client-side, instant) */}
+          <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-1 flex-wrap items-center gap-2.5">
+                <div className="relative min-w-[240px] flex-1 sm:max-w-sm">
+                  <Filter className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                  <input
+                    type="text"
+                    value={filterText}
+                    onChange={(e) => setFilterText(e.target.value)}
+                    placeholder="Tìm nhanh trong tiêu đề, tags..."
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950/90 py-2 pl-9 pr-3 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-indigo-500"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setOnlyOutliers((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                    onlyOutliers
+                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-sm shadow-amber-500/15'
+                      : 'border-slate-800 bg-slate-950/80 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                  }`}
+                >
+                  <Flame
+                    className={`h-3.5 w-3.5 ${onlyOutliers ? 'text-amber-400' : 'text-slate-500'}`}
+                  />
+                  Chỉ hiện đột biến (≥ 2.0x Avg)
+                </button>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Xóa bộ lọc
+                  </button>
+                )}
               </div>
 
               <button
                 type="button"
-                onClick={() => setOnlyOutliers((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-                  onlyOutliers
-                    ? 'border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-sm shadow-amber-500/15'
-                    : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-                }`}
+                onClick={handleExportCsv}
+                disabled={processedVideos.length === 0}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-40 cursor-pointer"
               >
-                <Flame
-                  className={`h-3.5 w-3.5 ${onlyOutliers ? 'text-amber-400' : 'text-slate-500'}`}
-                />
-                Chỉ hiện đột biến (≥ 2.0x Avg)
+                <Download className="h-4 w-4" />
+                <span>Xuất CSV ({processedVideos.length})</span>
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              disabled={processedVideos.length === 0}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-40 cursor-pointer"
-            >
-              <Download className="h-4 w-4" />
-              <span>Xuất CSV ({processedVideos.length})</span>
-            </button>
+            {/* Numeric Range Filters */}
+            <div className="grid grid-cols-2 gap-2.5 border-t border-slate-800/80 pt-3 sm:grid-cols-3 lg:grid-cols-5">
+              <label className="flex flex-col gap-1">
+                <span className="flex items-center gap-1 text-[11px] font-medium text-slate-400">
+                  <SlidersHorizontal className="h-3 w-3 text-indigo-400" />
+                  Min Views
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  value={minViews}
+                  onChange={(e) => setMinViews(e.target.value)}
+                  placeholder="VD: 10000"
+                  className="rounded-lg border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-600 outline-none focus:border-indigo-500"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-slate-400">Max Views</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={maxViews}
+                  onChange={(e) => setMaxViews(e.target.value)}
+                  placeholder="Không giới hạn"
+                  className="rounded-lg border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-600 outline-none focus:border-indigo-500"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-slate-400">Min Subs (Kênh)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={minSubs}
+                  onChange={(e) => setMinSubs(e.target.value)}
+                  placeholder="VD: 1000"
+                  className="rounded-lg border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-600 outline-none focus:border-indigo-500"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-slate-400">Max Subs (Kênh)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={maxSubs}
+                  onChange={(e) => setMaxSubs(e.target.value)}
+                  placeholder="VD: 500000"
+                  className="rounded-lg border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-600 outline-none focus:border-indigo-500"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-amber-300/90">
+                  Min Outlier Ratio (≥)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.1}
+                  value={minOutlier}
+                  onChange={(e) => setMinOutlier(e.target.value)}
+                  placeholder="VD: 3.0"
+                  className="rounded-lg border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 text-xs text-amber-200 placeholder-slate-600 outline-none focus:border-amber-500"
+                />
+              </label>
+            </div>
           </div>
 
           {/* Videos Data Table */}
@@ -470,6 +629,7 @@ export default function ChannelAnalyzer({ gl = 'US', hl = 'en' }) {
                         Doanh thu {renderSortIcon('estRevenue')}
                       </button>
                     </th>
+                    <th className="w-28 px-4 py-3.5 text-right">Lưu ngách</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
@@ -570,13 +730,31 @@ export default function ChannelAnalyzer({ gl = 'US', hl = 'en' }) {
                           </div>
                           <div className="text-[11px] text-slate-500">@ ${rpm} RPM</div>
                         </td>
+
+                        <td className="px-4 py-3.5 text-right align-top">
+                          <SaveButton
+                            saved={savedKeySet?.has(`video:${video.id}`)}
+                            onSave={() =>
+                              onSaveItem?.({
+                                type: 'video',
+                                item_id: video.id,
+                                title: video.title,
+                                url: video.url,
+                                channel_name: channelInfo?.name || '',
+                                views: video.views,
+                                subs: channelInfo?.subs || 0,
+                                outlier_ratio: video.channelOutlier,
+                              })
+                            }
+                          />
+                        </td>
                       </tr>
                     );
                   })}
 
                   {processedVideos.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                      <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                         Không có video nào khớp với bộ lọc hiện tại.
                       </td>
                     </tr>

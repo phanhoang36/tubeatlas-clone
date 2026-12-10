@@ -1,13 +1,17 @@
 import { Router } from 'express';
-import axios from 'axios';
-import { sleep } from '../utils/helpers.js';
+import { proxyAxios } from '../utils/proxy.js';
+import { jitterDelay, withRetry } from '../utils/helpers.js';
+import {
+  deleteKeywordHistory,
+  getKeywordHistory,
+  recordKeywordSearch,
+} from '../utils/db.js';
 
 const router = Router();
 
 const SUGGEST_URL = 'https://suggestqueries.google.com/complete/search';
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz'.split('');
 const BATCH_SIZE = 5;
-const BATCH_DELAY_MS = 200;
 
 /**
  * Fetch YouTube autocomplete suggestions for a single query.
@@ -19,21 +23,25 @@ const BATCH_DELAY_MS = 200;
  */
 async function fetchSuggestBatchItem(query, source, hl, gl) {
   try {
-    const response = await axios.get(SUGGEST_URL, {
-      params: {
-        client: 'firefox',
-        ds: 'yt',
-        q: query,
-        hl,
-        gl,
-      },
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        Accept: 'application/json, text/plain, */*',
-      },
-      timeout: 10000,
-    });
+    const response = await withRetry(
+      () =>
+        proxyAxios.get(SUGGEST_URL, {
+          params: {
+            client: 'firefox',
+            ds: 'yt',
+            q: query,
+            hl,
+            gl,
+          },
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            Accept: 'application/json, text/plain, */*',
+          },
+          timeout: 10000,
+        }),
+      { retries: 1, label: `suggest:${query}` }
+    );
 
     let payload = response.data;
     if (typeof payload === 'string') {
@@ -53,6 +61,40 @@ async function fetchSuggestBatchItem(query, source, hl, gl) {
     return [];
   }
 }
+
+/**
+ * GET /api/keywords/history?limit=20
+ */
+router.get('/history', (req, res) => {
+  try {
+    const limit = Number(req.query.limit) || 20;
+    const history = getKeywordHistory(limit);
+    return res.json({ total: history.length, history });
+  } catch (error) {
+    console.error('[Keywords] History GET error:', error);
+    return res.status(500).json({ error: 'Không thể tải lịch sử tìm kiếm từ khóa.' });
+  }
+});
+
+/**
+ * DELETE /api/keywords/history/:id
+ */
+router.delete('/history/:id', (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'ID lịch sử không hợp lệ.' });
+    }
+    const deleted = deleteKeywordHistory(id);
+    if (!deleted) {
+      return res.status(404).json({ error: 'Không tìm thấy mục lịch sử.' });
+    }
+    return res.json({ deleted: true, id });
+  } catch (error) {
+    console.error('[Keywords] History DELETE error:', error);
+    return res.status(500).json({ error: 'Không thể xóa mục lịch sử.' });
+  }
+});
 
 /**
  * GET /api/keywords?q=...&hl=en&gl=US
@@ -102,8 +144,15 @@ router.get('/', async (req, res) => {
       }
 
       if (i + BATCH_SIZE < tasks.length) {
-        await sleep(BATCH_DELAY_MS);
+        await jitterDelay(300, 900);
       }
+    }
+
+    // Persist keyword search to SQLite history
+    try {
+      recordKeywordSearch({ query: q, hl, gl, totalResults: keywords.length });
+    } catch (dbErr) {
+      console.warn('[Keywords] Failed saving search history:', dbErr.message);
     }
 
     return res.json({

@@ -1,10 +1,9 @@
 import { Router } from 'express';
 import { getYoutubeClient } from '../utils/youtubeClient.js';
-import { sleep, parseCompactNumber, formatDuration } from '../utils/helpers.js';
+import { jitterDelay, parseCompactNumber, formatDuration, withRetry } from '../utils/helpers.js';
 
 const router = Router();
 
-const VIDEO_DELAY_MS = 300;
 const CHANNEL_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const channelSubCache = new Map();
 
@@ -188,7 +187,10 @@ router.get('/', async (req, res) => {
 
       try {
         // getInfo returns basic_info + exact like_count; fallback to getBasicInfo if /next fails
-        const info = await yt.getInfo(videoId).catch(() => yt.getBasicInfo(videoId));
+        const info = await withRetry(
+          () => yt.getInfo(videoId).catch(() => yt.getBasicInfo(videoId)),
+          { retries: 1, label: `videos:getInfo:${videoId}` }
+        );
         basic = info?.basic_info || {};
 
         const primaryPublished = info?.primary_info?.published?.toString?.();
@@ -246,7 +248,7 @@ router.get('/', async (req, res) => {
       });
 
       if (i < candidates.length - 1) {
-        await sleep(VIDEO_DELAY_MS);
+        await jitterDelay(300, 900);
       }
     }
 

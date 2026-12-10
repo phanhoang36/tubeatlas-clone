@@ -1,10 +1,8 @@
 import { Router } from 'express';
 import { getYoutubeClient } from '../utils/youtubeClient.js';
-import { sleep, parseCompactNumber, formatDuration } from '../utils/helpers.js';
+import { jitterDelay, parseCompactNumber, formatDuration, withRetry } from '../utils/helpers.js';
 
 const router = Router();
-
-const CONTINUATION_DELAY_MS = 200;
 
 /**
  * Extract video ID if the input is a YouTube video/shorts URL.
@@ -329,8 +327,14 @@ router.get('/', async (req, res) => {
 
   try {
     const yt = await getYoutubeClient(hl, gl);
-    const channelId = await resolveChannelId(yt, url);
-    const channel = await yt.getChannel(channelId);
+    const channelId = await withRetry(() => resolveChannelId(yt, url), {
+      retries: 1,
+      label: 'channel:resolve',
+    });
+    const channel = await withRetry(() => yt.getChannel(channelId), {
+      retries: 1,
+      label: `channel:getChannel:${channelId}`,
+    });
     const overview = extractChannelOverview(channel, channelId);
 
     // Navigate to Videos tab
@@ -381,9 +385,12 @@ router.get('/', async (req, res) => {
       const contEndpoint = findContinuationEndpoint(currentPage);
 
       if (contEndpoint) {
-        await sleep(CONTINUATION_DELAY_MS);
+        await jitterDelay(300, 900);
         try {
-          currentPage = await yt.call(contEndpoint, { parse: true });
+          currentPage = await withRetry(() => yt.call(contEndpoint, { parse: true }), {
+            retries: 1,
+            label: 'channel:continuation',
+          });
           const beforeSize = videoMap.size;
           collectFromPage(currentPage);
           if (videoMap.size === beforeSize) break;
@@ -392,9 +399,12 @@ router.get('/', async (req, res) => {
           break;
         }
       } else if (currentPage?.has_continuation && typeof currentPage.getContinuation === 'function') {
-        await sleep(CONTINUATION_DELAY_MS);
+        await jitterDelay(300, 900);
         try {
-          currentPage = await currentPage.getContinuation();
+          currentPage = await withRetry(() => currentPage.getContinuation(), {
+            retries: 1,
+            label: 'channel:getContinuation',
+          });
           const beforeSize = videoMap.size;
           collectFromPage(currentPage);
           if (videoMap.size === beforeSize) break;

@@ -1,12 +1,11 @@
 import { Router } from 'express';
 import { getYoutubeClient } from '../utils/youtubeClient.js';
-import { extractVideoId, parseCompactNumber, sleep } from '../utils/helpers.js';
+import { extractVideoId, jitterDelay, parseCompactNumber, withRetry } from '../utils/helpers.js';
 
 const router = Router();
 
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 300;
-const CONTINUATION_DELAY_MS = 200;
 
 const QUESTION_PATTERNS = [
   { label: '?', regex: /[?？]/ },
@@ -161,7 +160,10 @@ router.get('/', async (req, res) => {
 
     let commentsPage;
     try {
-      commentsPage = await yt.getComments(videoId, sortBy);
+      commentsPage = await withRetry(() => yt.getComments(videoId, sortBy), {
+        retries: 1,
+        label: `comments:${videoId}`,
+      });
     } catch (err) {
       const msg = err?.message || '';
       if (/disabled|turned off|did not have any content/i.test(msg)) {
@@ -204,10 +206,13 @@ router.get('/', async (req, res) => {
       pageCount < maxContinuationPages
     ) {
       pageCount += 1;
-      await sleep(CONTINUATION_DELAY_MS);
+      await jitterDelay(300, 900);
       try {
         const beforeCount = collected.length;
-        commentsPage = await commentsPage.getContinuation();
+        commentsPage = await withRetry(() => commentsPage.getContinuation(), {
+          retries: 1,
+          label: `comments-cont:${videoId}`,
+        });
         collectBatch(commentsPage);
         if (collected.length === beforeCount) {
           break;

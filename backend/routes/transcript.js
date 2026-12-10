@@ -1,12 +1,11 @@
 import { Router } from 'express';
-import axios from 'axios';
+import { proxyAxios } from '../utils/proxy.js';
 import { getYoutubeClient } from '../utils/youtubeClient.js';
-import { extractVideoId, formatDuration, sleep } from '../utils/helpers.js';
+import { extractVideoId, formatDuration, jitterDelay, withRetry } from '../utils/helpers.js';
 
 const router = Router();
 
 const MAX_BATCH_SIZE = 20;
-const BETWEEN_VIDEO_DELAY_MS = 250;
 
 /**
  * Decode basic HTML entities that sometimes appear in YouTube caption tracks.
@@ -265,13 +264,17 @@ async function extractViaCaptionTracks(yt, videoId, existingInfo, preferredLang 
   let normalizedSegments = [];
 
   try {
-    const res = await axios.get(jsonUrlObj.toString(), {
-      timeout: 12000,
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
-      },
-    });
+    const res = await withRetry(
+      () =>
+        proxyAxios.get(jsonUrlObj.toString(), {
+          timeout: 12000,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+          },
+        }),
+      { retries: 1, label: `caption-json3:${videoId}` }
+    );
     const events = res.data?.events;
     if (Array.isArray(events)) {
       for (const ev of events) {
@@ -294,14 +297,18 @@ async function extractViaCaptionTracks(yt, videoId, existingInfo, preferredLang 
   if (normalizedSegments.length === 0) {
     const xmlUrlObj = new URL(chosenTrack.base_url);
     xmlUrlObj.searchParams.delete('fmt');
-    const xmlRes = await axios.get(xmlUrlObj.toString(), {
-      timeout: 12000,
-      responseType: 'text',
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
-      },
-    });
+    const xmlRes = await withRetry(
+      () =>
+        proxyAxios.get(xmlUrlObj.toString(), {
+          timeout: 12000,
+          responseType: 'text',
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+          },
+        }),
+      { retries: 1, label: `caption-xml:${videoId}` }
+    );
     const xml = String(xmlRes.data || '');
     const regex = /<text\s+[^>]*start="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/gi;
     let match;
@@ -388,7 +395,10 @@ router.post('/', async (req, res) => {
       seenVideoIds.add(videoId);
 
       try {
-        const info = await yt.getInfo(videoId);
+        const info = await withRetry(() => yt.getInfo(videoId), {
+          retries: 1,
+          label: `transcript:getInfo:${videoId}`,
+        });
         const basic = info.basic_info || {};
         const videoMeta = {
           input: rawInput,
@@ -435,7 +445,7 @@ router.post('/', async (req, res) => {
       }
 
       if (i < batch.length - 1) {
-        await sleep(BETWEEN_VIDEO_DELAY_MS);
+        await jitterDelay(300, 900);
       }
     }
 

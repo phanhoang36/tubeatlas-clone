@@ -1,34 +1,75 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Clock,
   Download,
   Filter,
   Hash,
   PlaySquare,
-  Search,
   Sparkles,
   AlertCircle,
+  X,
 } from 'lucide-react';
 import SearchControls from './SearchControls.jsx';
+import SaveButton from './SaveButton.jsx';
 import { exportToCsv } from '../utils/csv.js';
 import { slugifyFilename } from '../utils/format.js';
 
-export default function KeywordGenerator({ gl, onGlChange, hl, onHlChange, onAnalyzeKeyword }) {
+export default function KeywordGenerator({
+  gl,
+  onGlChange,
+  hl,
+  onHlChange,
+  onAnalyzeKeyword,
+  savedKeySet,
+  onSaveItem,
+}) {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [meta, setMeta] = useState(null);
   const [keywords, setKeywords] = useState([]);
+  const [history, setHistory] = useState([]);
 
   const [filterText, setFilterText] = useState('');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
 
-  const handleFetchKeywords = async () => {
-    const trimmed = query.trim();
+  const loadHistory = async () => {
+    try {
+      const res = await fetch('/api/keywords/history?limit=12');
+      if (!res.ok) return;
+      const data = await res.json();
+      setHistory(data.history || []);
+    } catch {
+      // Non-fatal
+    }
+  };
+
+  useEffect(() => {
+    loadHistory();
+  }, []);
+
+  const handleDeleteHistory = async (id, e) => {
+    e.stopPropagation();
+    try {
+      const res = await fetch(`/api/keywords/history/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        setHistory((prev) => prev.filter((h) => h.id !== id));
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleFetchKeywords = async (overrideQuery) => {
+    const trimmed = String(overrideQuery ?? query).trim();
     if (!trimmed) return;
+    if (overrideQuery !== undefined) {
+      setQuery(trimmed);
+    }
 
     setLoading(true);
     setError('');
@@ -55,6 +96,7 @@ export default function KeywordGenerator({ gl, onGlChange, hl, onHlChange, onAna
       });
       setFilterText('');
       setSourceFilter('all');
+      loadHistory();
     } catch (err) {
       setError(err.message || 'Đã xảy ra lỗi khi gọi API keywords.');
     } finally {
@@ -150,10 +192,45 @@ export default function KeywordGenerator({ gl, onGlChange, hl, onHlChange, onAna
         hl={hl}
         onHlChange={onHlChange}
         loading={loading}
-        onSubmit={handleFetchKeywords}
+        onSubmit={() => handleFetchKeywords()}
         placeholder="Nhập từ khóa gốc (VD: ai tools, nấu ăn đơn giản, 日本語 勉強)..."
         submitLabel="Tạo từ khóa A–Z"
       />
+
+      {/* Recent Keyword Search History (SQLite) */}
+      {history.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800/80 bg-slate-900/50 px-3.5 py-2.5">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
+            <Clock className="h-3.5 w-3.5 text-indigo-400" />
+            Tìm gần đây:
+          </span>
+          {history.map((h) => (
+            <div
+              key={h.id}
+              onClick={() => handleFetchKeywords(h.query)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') handleFetchKeywords(h.query);
+              }}
+              className="group inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1 text-xs text-slate-300 transition hover:border-indigo-500/40 hover:text-white cursor-pointer"
+            >
+              <span>{h.query}</span>
+              <span className="text-[10px] text-slate-500">
+                ({h.gl} · {h.total_results})
+              </span>
+              <button
+                type="button"
+                onClick={(e) => handleDeleteHistory(h.id, e)}
+                aria-label={`Xóa lịch sử ${h.query}`}
+                className="ml-0.5 rounded p-0.5 text-slate-500 opacity-60 transition hover:bg-slate-800 hover:text-rose-300 group-hover:opacity-100 cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {error && (
         <div className="flex items-start gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
@@ -291,7 +368,7 @@ export default function KeywordGenerator({ gl, onGlChange, hl, onHlChange, onAna
                         Word Count {renderSortIcon('wordCount')}
                       </button>
                     </th>
-                    <th className="w-40 px-4 py-3.5 text-right">Hành động</th>
+                    <th className="w-56 px-4 py-3.5 text-right">Hành động</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
@@ -327,14 +404,31 @@ export default function KeywordGenerator({ gl, onGlChange, hl, onHlChange, onAna
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onAnalyzeKeyword(item.keyword)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/25 cursor-pointer"
-                        >
-                          <PlaySquare className="h-3.5 w-3.5" />
-                          Phân tích Video
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <SaveButton
+                            saved={savedKeySet?.has(`keyword:${item.keyword.toLowerCase()}`)}
+                            onSave={() =>
+                              onSaveItem?.({
+                                type: 'keyword',
+                                item_id: item.keyword.toLowerCase(),
+                                title: item.keyword,
+                                url: `https://www.youtube.com/results?search_query=${encodeURIComponent(item.keyword)}`,
+                                channel_name: `${meta?.gl || gl} · ${item.source}`,
+                                views: 0,
+                                subs: 0,
+                                outlier_ratio: 0,
+                              })
+                            }
+                          />
+                          <button
+                            type="button"
+                            onClick={() => onAnalyzeKeyword(item.keyword)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/25 cursor-pointer"
+                          >
+                            <PlaySquare className="h-3.5 w-3.5" />
+                            Phân tích
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

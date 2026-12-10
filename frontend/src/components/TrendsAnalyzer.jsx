@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { exportToCsv } from '../utils/csv.js';
 import { formatCompact, formatNumber } from '../utils/format.js';
+import SaveButton from './SaveButton.jsx';
 
 const TREND_COUNTRIES = [
   { code: 'US', label: 'US — United States', defaultLang: 'en' },
@@ -44,7 +45,7 @@ const CATEGORIES = [
   { id: 'movies', label: 'Movies (Phim ảnh)', icon: Film },
 ];
 
-export default function TrendsAnalyzer() {
+export default function TrendsAnalyzer({ savedKeySet, onSaveItem }) {
   const [gl, setGl] = useState('US');
   const [hl, setHl] = useState('en');
   const [category, setCategory] = useState('now');
@@ -423,6 +424,7 @@ export default function TrendsAnalyzer() {
                         Thời lượng {renderSortIcon('durationSeconds')}
                       </button>
                     </th>
+                    <th className="w-28 px-4 py-3.5 text-right">Lưu ngách</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
@@ -511,13 +513,31 @@ export default function TrendsAnalyzer() {
                         <td className="px-4 py-3.5 text-right align-top font-mono text-slate-300">
                           {video.duration}
                         </td>
+
+                        <td className="px-4 py-3.5 text-right align-top">
+                          <SaveButton
+                            saved={savedKeySet?.has(`video:${video.id}`)}
+                            onSave={() =>
+                              onSaveItem?.({
+                                type: 'video',
+                                item_id: video.id,
+                                title: video.title,
+                                url: video.url,
+                                channel_name: video.channelName,
+                                views: video.views,
+                                subs: 0,
+                                outlier_ratio: 0,
+                              })
+                            }
+                          />
+                        </td>
                       </tr>
                     );
                   })}
 
                   {processedVideos.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                      <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                         Không có video nào khớp với bộ lọc hiện tại.
                       </td>
                     </tr>
