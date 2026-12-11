@@ -8,6 +8,7 @@ import {
   Filter,
   Hash,
   PlaySquare,
+  Search,
   Sparkles,
   AlertCircle,
   X,
