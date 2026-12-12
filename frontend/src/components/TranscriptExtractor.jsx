@@ -2,19 +2,24 @@ import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlignLeft,
+  Bot,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Download,
   ExternalLink,
   FileText,
   Globe,
+  KeyRound,
   Layers,
   Loader2,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { formatNumber, slugifyFilename } from '../utils/format.js';
+import AiMarkdown from './AiMarkdown.jsx';
 
 function downloadTxtFile(content, filename) {
   const blob = new Blob([`\uFEFF${content}`], { type: 'text/plain;charset=utf-8;' });
@@ -39,6 +44,9 @@ export default function TranscriptExtractor({ gl = 'US', hl = 'en' }) {
   const [globalMode, setGlobalMode] = useState('plain');
   const [cardModes, setCardModes] = useState({});
   const [copiedKey, setCopiedKey] = useState('');
+
+  // Per-video Gemini AI analysis state: { [key]: { loading, analysis, model, wasTruncated, error, missingKey, open } }
+  const [aiStates, setAiStates] = useState({});
 
   const abortRef = useRef(null);
 
@@ -97,6 +105,7 @@ export default function TranscriptExtractor({ gl = 'US', hl = 'en' }) {
         maxBatchSize: data.maxBatchSize || 20,
       });
       setCardModes({});
+      setAiStates({});
     } catch (err) {
       if (err.name === 'AbortError') return;
       setError(err.message || 'Đã xảy ra lỗi khi gọi API Transcript Extractor.');
@@ -169,6 +178,86 @@ export default function TranscriptExtractor({ gl = 'US', hl = 'en' }) {
       .join('\n\n============================================================\n\n');
 
     downloadTxtFile(combined, `tubeatlas-transcripts-batch-${succeededResults.length}.txt`);
+  };
+
+  const handleAnalyzeTranscriptAi = async (item, key) => {
+    const current = aiStates[key];
+    if (current?.loading) return;
+
+    setAiStates((prev) => ({
+      ...prev,
+      [key]: {
+        ...(prev[key] || {}),
+        loading: true,
+        error: '',
+        missingKey: false,
+        open: true,
+      },
+    }));
+
+    try {
+      const res = await fetch('/api/ai/analyze-transcript', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: item.title,
+          transcript: item.timestampedText || item.plainText,
+          targetLang: 'vi',
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setAiStates((prev) => ({
+          ...prev,
+          [key]: {
+            ...(prev[key] || {}),
+            loading: false,
+            error: data.error || 'Không thể phân tích kịch bản bằng Gemini AI.',
+            missingKey: data.code === 'MISSING_GEMINI_API_KEY',
+            open: true,
+          },
+        }));
+        return;
+      }
+
+      setAiStates((prev) => ({
+        ...prev,
+        [key]: {
+          loading: false,
+          analysis: data.analysis || '',
+          model: data.model || '',
+          wasTruncated: Boolean(data.wasTruncated),
+          error: '',
+          missingKey: false,
+          open: true,
+        },
+      }));
+    } catch (err) {
+      setAiStates((prev) => ({
+        ...prev,
+        [key]: {
+          ...(prev[key] || {}),
+          loading: false,
+          error: err.message || 'Lỗi kết nối khi gọi Gemini API.',
+          missingKey: false,
+          open: true,
+        },
+      }));
+    }
+  };
+
+  const toggleAiPanel = (key) => {
+    setAiStates((prev) => {
+      if (!prev[key]) return prev;
+      return {
+        ...prev,
+        [key]: {
+          ...prev[key],
+          open: !prev[key].open,
+        },
+      };
+    });
   };
 
   const handleCopyAllPlain = () => {
@@ -355,6 +444,7 @@ export default function TranscriptExtractor({ gl = 'US', hl = 'en' }) {
             const key = item.videoId || `row-${idx}`;
             const mode = getCardMode(key);
             const activeContent = mode === 'timestamped' ? item.timestampedText : item.plainText;
+            const aiState = aiStates[key];
 
             if (!item.success) {
               return (
@@ -492,8 +582,142 @@ export default function TranscriptExtractor({ gl = 'US', hl = 'en' }) {
                       <Download className="h-3.5 w-3.5" />
                       Tải về .txt
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleAnalyzeTranscriptAi(item, key)}
+                      disabled={Boolean(aiState?.loading)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-fuchsia-600/20 transition hover:from-violet-500 hover:to-fuchsia-500 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                    >
+                      {aiState?.loading ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Đang phân tích AI...
+                        </>
+                      ) : (
+                        <>
+                          <Bot className="h-3.5 w-3.5" />
+                          AI Phân tích Hook &amp; Kịch bản
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
+
+                {/* Per-video Gemini AI Analysis Panel */}
+                {aiState && (
+                  <div className="border-b border-slate-800/80 bg-gradient-to-br from-violet-950/35 via-slate-950/85 to-fuchsia-950/25 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-fuchsia-300">
+                          <Sparkles className="h-4 w-4 text-fuchsia-400" />
+                          AI Phân tích Hook &amp; Kịch bản
+                        </span>
+                        {aiState.model && (
+                          <span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 font-mono text-[10px] text-violet-200">
+                            {aiState.model}
+                          </span>
+                        )}
+                        {aiState.wasTruncated && (
+                          <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-200">
+                            Đã rút gọn ~30.000 ký tự
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {aiState.analysis && !aiState.loading && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(aiState.analysis, `ai-${key}`)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-fuchsia-500/35 bg-fuchsia-500/15 px-3 py-1.5 text-xs font-semibold text-fuchsia-200 transition hover:bg-fuchsia-500/25 cursor-pointer"
+                          >
+                            {copiedKey === `ai-${key}` ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                                Đã copy phân tích!
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" />
+                                Copy phân tích
+                              </>
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => toggleAiPanel(key)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white cursor-pointer"
+                        >
+                          {aiState.open ? (
+                            <>
+                              <ChevronUp className="h-3.5 w-3.5" />
+                              Thu gọn
+                            </>
+                          ) : (
+                            <>
+                              <ChevronDown className="h-3.5 w-3.5" />
+                              Mở rộng
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {aiState.open && (
+                      <div className="mt-3">
+                        {aiState.loading && (
+                          <div className="flex items-center gap-3 rounded-xl border border-violet-500/25 bg-slate-950/70 p-4 text-xs text-violet-200">
+                            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-fuchsia-400" />
+                            <span>
+                              Gemini AI đang đọc kịch bản, mổ xẻ Hook 30 giây đầu, nhịp pacing và đề xuất 3 góc khai thác mới...
+                            </span>
+                          </div>
+                        )}
+
+                        {!aiState.loading && aiState.error && (
+                          <div
+                            className={`flex items-start gap-3 rounded-xl border p-3.5 text-xs ${
+                              aiState.missingKey
+                                ? 'border-amber-500/35 bg-amber-500/10 text-amber-100'
+                                : 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+                            }`}
+                          >
+                            {aiState.missingKey ? (
+                              <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                            ) : (
+                              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                            )}
+                            <div className="space-y-1">
+                              <p className="font-semibold">{aiState.error}</p>
+                              {aiState.missingKey && (
+                                <p className="text-amber-200/85">
+                                  Mở file <code className="rounded bg-slate-900 px-1.5 py-0.5 text-amber-200">backend/.env</code>, điền API key miễn phí từ{' '}
+                                  <a
+                                    href="https://aistudio.google.com/apikey"
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="underline hover:text-white"
+                                  >
+                                    Google AI Studio
+                                  </a>{' '}
+                                  vào dòng <code className="rounded bg-slate-900 px-1.5 py-0.5 text-amber-200">GEMINI_API_KEY=...</code> rồi khởi động lại backend.
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {!aiState.loading && aiState.analysis && (
+                          <div className="max-h-[32rem] overflow-y-auto rounded-xl border border-violet-500/20 bg-slate-950/85 p-4">
+                            <AiMarkdown content={aiState.analysis} />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Transcript Content Box */}
                 <div className="bg-slate-950/60 p-4">
